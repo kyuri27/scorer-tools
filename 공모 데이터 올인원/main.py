@@ -2003,16 +2003,6 @@ def run_result_task(page, context, auth_path: Path, data: dict, task_mode: int =
                         except Exception:
                             pass
 
-                # ── 심사결과 URL 저장 (입상작 목록 페이지 상단 폼) ──
-                if result_url:
-                    print(f"\n  심사결과 URL 입력: {result_url}")
-                    try:
-                        _set_result_url(page, contest_url, result_url)
-                    except Exception as e:
-                        print(f"  ❌ 심사결과 URL 입력 실패: {e}")
-                        _add_issue("심사결과 URL 입력 실패", f"'{result_url}' — {e}")
-                else:
-                    print("\n  심사결과 URL 없음 — 건너뜁니다")
 
                 # ── 2단계: 건축가 관리 ──
                 print(f"\n{'─' * 50}")
@@ -2067,6 +2057,18 @@ def run_result_task(page, context, auth_path: Path, data: dict, task_mode: int =
                             return
                         print(f"\n  ❌ 오류: {e} → 건너뜁니다")
                         _add_issue("건축가 관리 실패", f"'{entry_name}' — {e}")
+
+    # ── 심사결과 URL 저장 (입상작·파일 모드 모두 적용) ──
+    if result_url:
+        print(f"\n{'─' * 50}")
+        print(f"  심사결과 URL 입력")
+        print(f"{'─' * 50}")
+        print(f"  {result_url}")
+        try:
+            _set_result_url(page, contest_url, result_url)
+        except Exception as e:
+            print(f"  ❌ 심사결과 URL 입력 실패: {e}")
+            _add_issue("심사결과 URL 입력 실패", f"'{result_url}' — {e}")
 
     # ── 3단계: 결과파일 업로드  (mode: 1, 6, 8) ──
     if task_mode in (1, 6, 8):
