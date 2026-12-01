@@ -1434,14 +1434,33 @@ def _set_result_url(page, contest_url, result_url):
     """입상작 목록 페이지(/admin/entry/{id})의 '심사결과 확인 URL' 입력 후 저장
     (입상작 등록 폼이 아니라 목록 페이지 상단의 별도 폼에 있음)"""
     page.goto(contest_url, wait_until="domcontentloaded", timeout=15000)
-    url_inp = page.locator("input[name='entry_data_url']").first
+    print(f"  ℹ️  현재 페이지: {page.url}")
+
+    url_inp = page.locator("input[name='entry_data_url']")
+    cnt = url_inp.count()
+    print(f"  ℹ️  entry_data_url 필드 수: {cnt}")
+
+    if cnt == 0:
+        # 페이지의 모든 input name 목록 출력 → 실제 필드명 파악
+        all_names = page.evaluate("""
+            () => Array.from(document.querySelectorAll('input')).map(el => el.name).filter(Boolean)
+        """)
+        print(f"  ⚠️  entry_data_url 필드 없음. 페이지 input 목록: {all_names}")
+        raise Exception(f"entry_data_url 필드를 찾을 수 없음 (페이지: {page.url})")
+
+    url_inp = url_inp.first
     url_inp.wait_for(state="visible", timeout=5000)
-    if url_inp.input_value().strip() == result_url:
+    current = url_inp.input_value().strip()
+    print(f"  ℹ️  현재 저장된 값: '{current}'")
+
+    if current == result_url:
         print("  ⏭  이미 동일한 URL 입력됨")
         return
     url_inp.fill(result_url)
     form = url_inp.locator("xpath=ancestor::form[1]")
-    form.locator("button[type='submit']").first.click()
+    submit_btn = form.locator("button[type='submit']").first
+    print(f"  ℹ️  저장 버튼 발견: {submit_btn.count() > 0}")
+    submit_btn.click()
     page.wait_for_load_state("load", timeout=15000)
     time.sleep(0.2)
 
