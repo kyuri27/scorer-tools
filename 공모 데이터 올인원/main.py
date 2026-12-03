@@ -1935,6 +1935,7 @@ def run_result_task(page, context, auth_path: Path, data: dict, task_mode: int =
     comp_id           = str(data.get("competition_id", "")).strip()
     awards_txt        = data.get("awards_txt", "")
     result_url        = data.get("result_url", "").strip()
+    print(f"  심사결과 URL 수신: '{result_url}'" if result_url else "  심사결과 URL: 없음")
     images            = data.get("images", [])
     upload_files_data = data.get("upload_files", [])
     judges            = data.get("judges") or []
@@ -2078,16 +2079,18 @@ def run_result_task(page, context, auth_path: Path, data: dict, task_mode: int =
                         _add_issue("건축가 관리 실패", f"'{entry_name}' — {e}")
 
     # ── 심사결과 URL 저장 (입상작·파일 모드 모두 적용) ──
+    print(f"\n{'─' * 50}")
+    print(f"  심사결과 URL 입력")
+    print(f"{'─' * 50}")
     if result_url:
-        print(f"\n{'─' * 50}")
-        print(f"  심사결과 URL 입력")
-        print(f"{'─' * 50}")
         print(f"  {result_url}")
         try:
             _set_result_url(page, contest_url, result_url)
         except Exception as e:
             print(f"  ❌ 심사결과 URL 입력 실패: {e}")
             _add_issue("심사결과 URL 입력 실패", f"'{result_url}' — {e}")
+    else:
+        print("  ℹ️  URL 없음 — HTML 도구의 '심사결과 확인 URL' 필드를 확인해주세요")
 
     # ── 3단계: 결과파일 업로드  (mode: 1, 6, 8) ──
     if task_mode in (1, 6, 8):
