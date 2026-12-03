@@ -229,7 +229,7 @@
     </div>
     <div style="margin-top:12px; padding-top:12px; border-top:1px solid #e0f2fe;">
       <div style="font-size:12px; font-weight:600; color:#374151; margin-bottom:8px;">🔗 심사결과 확인 URL <span style="font-weight:400; color:#6b7280;">— JSON보다 우선 적용</span></div>
-      <input type="url" id="manualResultNoticeUrl" placeholder="https://www.eais.go.kr/..." style="font-size:12px; padding:6px 8px; border:1px solid #d1d5db; border-radius:6px; width:100%; box-sizing:border-box;">
+      <input type="text" id="manualResultNoticeUrl" placeholder="https://www.eais.go.kr/..." style="font-size:12px; padding:6px 8px; border:1px solid #d1d5db; border-radius:6px; width:100%; box-sizing:border-box;">
     </div>
     <div style="margin-top:12px; padding-top:12px; border-top:1px solid #e0f2fe;">
       <div style="font-size:12px; font-weight:600; color:#374151; margin-bottom:8px;">🔗 스코어러 - admin 자동 입력 연동 <span style="font-weight:400; color:#6b7280;">— scorer.co.kr 공모전 ID</span></div>
@@ -2148,6 +2148,8 @@ async function runAwardInput() {
   if (!competitionId) {
     alert('공모전 ID를 먼저 입력해주세요.'); return;
   }
+  // 비동기 작업 전에 미리 읽어둠 (이미지 fetch 루프 중 DOM 변경으로 값 손실 방지)
+  const resultUrl = document.getElementById('manualResultNoticeUrl')?.value?.trim() || data.resultNoticeUrl || '';
 
   // PDF 타입별 카운트 (라벨 생성용)
   const typeCounts = {};
@@ -2249,7 +2251,7 @@ async function runAwardInput() {
       body: JSON.stringify({
         competition_id: competitionId,
         awards_txt: buildAwardsTxtContent(data),
-        result_url: document.getElementById('manualResultNoticeUrl')?.value?.trim() || data.resultNoticeUrl || '',
+        result_url: resultUrl,
         images,
         upload_files: uploadFiles,
         judges,
@@ -2264,7 +2266,8 @@ async function runAwardInput() {
         `공모전 ID: ${competitionId}\n` +
         `수상작 이미지: ${imgCount}장\n` +
         `결과 파일: ${fileCount}개\n` +
-        `심사위원: ${judgeCount}명 (불참 ${judges.filter(j=>j.status==='불참').length}명)`
+        `심사위원: ${judgeCount}명 (불참 ${judges.filter(j=>j.status==='불참').length}명)\n` +
+        `심사결과 URL: ${resultUrl || '(없음)'}`
       );
     } else {
       alert(`서버 오류 (${resp.status}): ${await resp.text()}`);
