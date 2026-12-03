@@ -537,8 +537,9 @@ def find_left_table_last_row(page, expected_name=""):
     return None
 
 
-def add_judge(page, judge: dict) -> tuple:
-    """심사위원 한 명 추가. (success: bool, msg: str) 반환"""
+def add_judge(page, judge: dict, is_additional: bool = False) -> tuple:
+    """심사위원 한 명 추가. (success: bool, msg: str) 반환
+    is_additional=True: 선택 후 '추가 여부' 변경하기(nth(2))도 클릭."""
     name, affiliation = judge["name"], judge["affiliation"]
     is_backup = judge["type"] == "예비"
     print(f"  → 검색: {name} ({affiliation})")
@@ -722,22 +723,31 @@ def add_judge(page, judge: dict) -> tuple:
             return False, "선택 버튼 클릭 시간 초과"
         return False, f"선택 중 오류: {err}"
 
-    if is_backup:
+    if is_backup or is_additional:
         try:
-            print("     → 예비로 변경 중...")
             page.wait_for_timeout(ACTION_WAIT_MS)
             left_row = find_left_table_last_row(page, name)
             if left_row is None:
                 return False, f"좌측 목록에서 '{name}' 행을 찾지 못함"
             change_btns = left_row.locator('button:has-text("변경하기")')
-            if change_btns.count() >= 1:
-                change_btns.nth(0).click()
-                page.wait_for_timeout(ACTION_WAIT_MS)
-                print("     → 예비 변경 완료")
-            else:
-                return False, "'변경하기' 버튼을 못 찾음"
+            if is_backup:
+                print("     → 예비로 변경 중...")
+                if change_btns.count() >= 1:
+                    change_btns.nth(0).click()
+                    page.wait_for_timeout(ACTION_WAIT_MS)
+                    print("     → 예비 변경 완료")
+                else:
+                    return False, "'변경하기' 버튼을 못 찾음 (예비 여부)"
+            if is_additional:
+                print("     → 추가 여부 변경 중...")
+                if change_btns.count() >= 3:
+                    change_btns.nth(2).click()
+                    page.wait_for_timeout(ACTION_WAIT_MS)
+                    print("     → 추가 여부 변경 완료")
+                else:
+                    print(f"     ⚠️  '변경하기' 버튼이 {change_btns.count()}개뿐 — 추가 여부 변경 건너뜀")
         except Exception as e:
-            return False, f"예비 변경 중 오류: {e}"
+            return False, f"변경 중 오류: {e}"
 
     return True, "성공"
 
@@ -824,8 +834,9 @@ def _lookup_kira(context, name: str):
                 pass
 
 
-def run_judges_input(page, judges: list, context=None) -> bool:
-    """심사위원 목록 전체 입력. False = 브라우저 연결 끊김"""
+def run_judges_input(page, judges: list, context=None, is_additional: bool = False) -> bool:
+    """심사위원 목록 전체 입력. False = 브라우저 연결 끊김
+    is_additional=True: 추가 후 '추가 여부' 변경하기도 클릭 (결과에서 미등록 위원 추가 시)."""
     if not judges:
         print("❌ 심사위원 정보가 없습니다.")
         return True
@@ -856,7 +867,7 @@ def run_judges_input(page, judges: list, context=None) -> bool:
         print(f"[{no}/{len(sorted_j)}] {judge['name']} 처리 중...")
 
         try:
-            success, msg = add_judge(page, judge)
+            success, msg = add_judge(page, judge, is_additional=is_additional)
         except Exception as e:
             err = str(e).lower()
             is_dead = (("browser" in err and "closed" in err)
@@ -2117,8 +2128,8 @@ def run_result_task(page, context, auth_path: Path, data: dict, task_mode: int =
                 registered = get_registered_names(page)
                 missing = [j for j in judges_for_input if j["name"] not in registered]
                 if missing:
-                    print(f"  미등록 심사위원 {len(missing)}명 → 등록 진행")
-                    ok = run_judges_input(page, judges_for_input, context=context)
+                    print(f"  미등록 심사위원 {len(missing)}명 → 등록 진행 (추가 여부 변경 포함)")
+                    ok = run_judges_input(page, judges_for_input, context=context, is_additional=True)
                     if not ok:
                         print("\n❌ 브라우저 연결 끊김")
                         return
