@@ -537,6 +537,56 @@ def find_left_table_last_row(page, expected_name=""):
     return None
 
 
+def confirm_and_set_additional_judges(page, newly_added: list):
+    """추가 등록된 심사위원 중 '추가여부'를 변경할 위원을 사용자가 선택 후 처리."""
+    if not newly_added:
+        return
+    print(f"\n{'─' * 50}")
+    print(f"  이번에 새로 추가된 심사위원 {len(newly_added)}명:")
+    for i, j in enumerate(newly_added, 1):
+        aff = j.get("affiliation", "")
+        print(f"  {i}. {j['name']}" + (f" ({aff})" if aff else ""))
+    print()
+    print(f"  추가여부를 변경할 번호를 입력하세요")
+    print(f"  (예: 1,3  /  all = 전체  /  엔터 = 건너뜀)")
+    try:
+        raw = input("  > ").strip().lower()
+    except Exception:
+        return
+    if not raw:
+        print("  ⏭  추가여부 변경 건너뜀")
+        return
+    if raw == "all":
+        selected = newly_added
+    else:
+        try:
+            nums = [int(x.strip()) - 1 for x in raw.replace(" ", "").split(",")]
+            selected = [newly_added[i] for i in nums if 0 <= i < len(newly_added)]
+        except Exception:
+            print("  ⚠️  입력 오류 — 추가여부 변경 건너뜀")
+            return
+    if not selected:
+        print("  ⏭  선택된 위원 없음")
+        return
+    for j in selected:
+        name = j["name"]
+        print(f"  → [{name}] 추가여부 변경 중...")
+        try:
+            left_row = find_left_table_last_row(page, name)
+            if left_row is None:
+                print(f"    ⚠️  좌측 목록에서 '{name}' 행을 찾지 못함")
+                continue
+            change_btns = left_row.locator('button:has-text("변경하기")')
+            if change_btns.count() >= 3:
+                change_btns.nth(2).click()
+                page.wait_for_timeout(ACTION_WAIT_MS)
+                print(f"    ✅ 완료")
+            else:
+                print(f"    ⚠️  변경하기 버튼이 {change_btns.count()}개뿐 — 건너뜀")
+        except Exception as e:
+            print(f"    ❌ 오류: {e}")
+
+
 def add_judge(page, judge: dict, is_additional: bool = False) -> tuple:
     """심사위원 한 명 추가. (success: bool, msg: str) 반환
     is_additional=True: 선택 후 '추가 여부' 변경하기(nth(2))도 클릭."""
@@ -2128,14 +2178,13 @@ def run_result_task(page, context, auth_path: Path, data: dict, task_mode: int =
                 registered = get_registered_names(page)
                 missing = [j for j in judges_for_input if j["name"] not in registered]
                 if missing:
-                    # 기존 등록 위원이 있을 때만 "추가여부" 변경 — 아무도 없으면 초기 등록이므로 추가여부 불필요
-                    is_add = len(registered) > 0
-                    label = " (추가 여부 변경 포함)" if is_add else ""
-                    print(f"  미등록 심사위원 {len(missing)}명 → 등록 진행{label}")
-                    ok = run_judges_input(page, judges_for_input, context=context, is_additional=is_add)
+                    print(f"  미등록 심사위원 {len(missing)}명 → 등록 진행")
+                    ok = run_judges_input(page, judges_for_input, context=context)
                     if not ok:
                         print("\n❌ 브라우저 연결 끊김")
                         return
+                    # 등록 후 추가여부 변경 여부 사용자 확인
+                    confirm_and_set_additional_judges(page, missing)
                     # 등록 후 목록 갱신
                     registered = get_registered_names(page)
                 else:
