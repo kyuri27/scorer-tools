@@ -2128,8 +2128,11 @@ def run_result_task(page, context, auth_path: Path, data: dict, task_mode: int =
                 registered = get_registered_names(page)
                 missing = [j for j in judges_for_input if j["name"] not in registered]
                 if missing:
-                    print(f"  미등록 심사위원 {len(missing)}명 → 등록 진행 (추가 여부 변경 포함)")
-                    ok = run_judges_input(page, judges_for_input, context=context, is_additional=True)
+                    # 기존 등록 위원이 있을 때만 "추가여부" 변경 — 아무도 없으면 초기 등록이므로 추가여부 불필요
+                    is_add = len(registered) > 0
+                    label = " (추가 여부 변경 포함)" if is_add else ""
+                    print(f"  미등록 심사위원 {len(missing)}명 → 등록 진행{label}")
+                    ok = run_judges_input(page, judges_for_input, context=context, is_additional=is_add)
                     if not ok:
                         print("\n❌ 브라우저 연결 끊김")
                         return
