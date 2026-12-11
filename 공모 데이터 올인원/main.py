@@ -529,12 +529,32 @@ def find_left_table_last_row(page, expected_name=""):
             all_rows = page.locator(f'tr:has-text("{expected_name}")')
             for i in range(all_rows.count()):
                 row = all_rows.nth(i)
-                if (row.locator('button:has-text("변경하기")').count() > 0
-                        and row.locator('button:has-text("선택")').count() == 0):
+                # 토글(custom-control-input) 또는 구버전 "변경하기" 버튼이 있고 선택 버튼은 없는 행
+                has_toggle = row.locator("input.custom-control-input").count() > 0
+                has_change_btn = row.locator('button:has-text("변경하기")').count() > 0
+                has_select_btn = row.locator('button:has-text("선택")').count() > 0
+                if (has_toggle or has_change_btn) and not has_select_btn:
                     return row
         except Exception:
             pass
     return None
+
+
+def _click_row_toggle_on(row, nth: int) -> tuple:
+    """row 안의 nth번째 custom-control 토글을 ON으로 설정.
+    이미 ON이면 건너뜀. (success, msg) 반환."""
+    toggles = row.locator("input.custom-control-input")
+    if toggles.count() <= nth:
+        return False, f"토글이 {toggles.count()}개뿐 (필요: {nth + 1}번째)"
+    inp = toggles.nth(nth)
+    if inp.is_checked():
+        return True, "이미 ON"
+    labels = row.locator("label.custom-control-label")
+    if labels.count() > nth:
+        labels.nth(nth).click()
+    else:
+        inp.click(force=True)
+    return True, "변경 완료"
 
 
 def confirm_and_set_additional_judges(page, newly_added: list):
@@ -576,13 +596,9 @@ def confirm_and_set_additional_judges(page, newly_added: list):
             if left_row is None:
                 print(f"    ⚠️  좌측 목록에서 '{name}' 행을 찾지 못함")
                 continue
-            change_btns = left_row.locator('button:has-text("변경하기")')
-            if change_btns.count() >= 3:
-                change_btns.nth(2).click()
-                page.wait_for_timeout(ACTION_WAIT_MS)
-                print(f"    ✅ 완료")
-            else:
-                print(f"    ⚠️  변경하기 버튼이 {change_btns.count()}개뿐 — 건너뜀")
+            ok, msg = _click_row_toggle_on(left_row, nth=2)  # 추가여부 = 2번째 토글
+            page.wait_for_timeout(ACTION_WAIT_MS)
+            print(f"    {'✅' if ok else '⚠️ '} {msg}")
         except Exception as e:
             print(f"    ❌ 오류: {e}")
 
@@ -779,23 +795,18 @@ def add_judge(page, judge: dict, is_additional: bool = False) -> tuple:
             left_row = find_left_table_last_row(page, name)
             if left_row is None:
                 return False, f"좌측 목록에서 '{name}' 행을 찾지 못함"
-            change_btns = left_row.locator('button:has-text("변경하기")')
             if is_backup:
                 print("     → 예비로 변경 중...")
-                if change_btns.count() >= 1:
-                    change_btns.nth(0).click()
-                    page.wait_for_timeout(ACTION_WAIT_MS)
-                    print("     → 예비 변경 완료")
-                else:
-                    return False, "'변경하기' 버튼을 못 찾음 (예비 여부)"
+                ok, msg = _click_row_toggle_on(left_row, nth=0)  # 예비여부 = 0번째 토글
+                if not ok:
+                    return False, f"예비여부 토글 실패: {msg}"
+                page.wait_for_timeout(ACTION_WAIT_MS)
+                print("     → 예비 변경 완료")
             if is_additional:
                 print("     → 추가 여부 변경 중...")
-                if change_btns.count() >= 3:
-                    change_btns.nth(2).click()
-                    page.wait_for_timeout(ACTION_WAIT_MS)
-                    print("     → 추가 여부 변경 완료")
-                else:
-                    print(f"     ⚠️  '변경하기' 버튼이 {change_btns.count()}개뿐 — 추가 여부 변경 건너뜀")
+                ok, msg = _click_row_toggle_on(left_row, nth=2)  # 추가여부 = 2번째 토글
+                page.wait_for_timeout(ACTION_WAIT_MS)
+                print(f"     {'→ 추가 여부 변경 완료' if ok else '⚠️  추가 여부 변경 실패: ' + msg}")
         except Exception as e:
             return False, f"변경 중 오류: {e}"
 
@@ -1969,10 +1980,23 @@ def _manage_jury_absence(page, contest_id, judges, auto_absent_names=None):
                 continue
             found = True
             absent_cell = cells.nth(5)
-            if "변경하기" not in absent_cell.inner_text().strip():
-                print("  ⏭  이미 불참 처리됨")
-                break
-            absent_cell.locator("button, a").first.click()
+            # 토글(custom-control-input) 방식
+            toggle = absent_cell.locator("input.custom-control-input, input[type='checkbox']").first
+            if toggle.count() > 0:
+                if toggle.is_checked():
+                    print("  ⏭  이미 불참 처리됨")
+                    break
+                label = absent_cell.locator("label.custom-control-label").first
+                if label.count() > 0:
+                    label.click()
+                else:
+                    toggle.click(force=True)
+            else:
+                # 구버전 버튼 방식 fallback
+                if "변경하기" not in absent_cell.inner_text().strip():
+                    print("  ⏭  이미 불참 처리됨")
+                    break
+                absent_cell.locator("button, a").first.click()
             time.sleep(0.8)
             page.wait_for_load_state("load", timeout=10000)
             print("  ✅")
