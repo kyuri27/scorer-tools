@@ -544,17 +544,29 @@ def _click_row_toggle_on(row, nth: int) -> tuple:
     """row 안의 nth번째 custom-control 토글을 ON으로 설정.
     이미 ON이면 건너뜀. (success, msg) 반환."""
     toggles = row.locator("input.custom-control-input")
-    if toggles.count() <= nth:
-        return False, f"토글이 {toggles.count()}개뿐 (필요: {nth + 1}번째)"
+    cnt = toggles.count()
+    print(f"     (토글 {cnt}개 감지, {nth}번째 사용)")
+    if cnt <= nth:
+        return False, f"토글이 {cnt}개뿐 (필요: {nth + 1}번째)"
     inp = toggles.nth(nth)
-    if inp.is_checked():
+    try:
+        checked = inp.is_checked()
+    except Exception as e:
+        return False, f"상태 확인 실패: {e}"
+    if checked:
         return True, "이미 ON"
-    labels = row.locator("label.custom-control-label")
-    if labels.count() > nth:
-        labels.nth(nth).click()
-    else:
-        inp.click(force=True)
-    return True, "변경 완료"
+    # Bootstrap custom-control-input은 opacity:0으로 숨겨져 있으므로
+    # check(force=True)로 강제 체크 (label 클릭 없이 직접)
+    try:
+        inp.check(force=True)
+        return True, "변경 완료"
+    except Exception as e:
+        # fallback: JavaScript로 직접 클릭
+        try:
+            row.evaluate(f"row => row.querySelectorAll('input.custom-control-input')[{nth}].click()")
+            return True, "변경 완료 (JS fallback)"
+        except Exception as e2:
+            return False, f"토글 클릭 실패: {e} / JS: {e2}"
 
 
 def confirm_and_set_additional_judges(page, newly_added: list):
