@@ -555,18 +555,13 @@ def _click_row_toggle_on(row, nth: int) -> tuple:
         return False, f"상태 확인 실패: {e}"
     if checked:
         return True, "이미 ON"
-    # Bootstrap custom-control-input은 opacity:0으로 숨겨져 있으므로
-    # check(force=True)로 강제 체크 (label 클릭 없이 직접)
+    # Bootstrap custom-control-input은 opacity:0 + z-index:-1 로 숨겨져 있어
+    # Playwright의 visibility 체크를 통과 못 함 → JS로 직접 click() 호출
     try:
-        inp.check(force=True)
+        inp.evaluate("el => el.click()")
         return True, "변경 완료"
     except Exception as e:
-        # fallback: JavaScript로 직접 클릭
-        try:
-            row.evaluate(f"row => row.querySelectorAll('input.custom-control-input')[{nth}].click()")
-            return True, "변경 완료 (JS fallback)"
-        except Exception as e2:
-            return False, f"토글 클릭 실패: {e} / JS: {e2}"
+        return False, f"토글 클릭 실패: {e}"
 
 
 def confirm_and_set_additional_judges(page, newly_added: list):
@@ -1992,17 +1987,13 @@ def _manage_jury_absence(page, contest_id, judges, auto_absent_names=None):
                 continue
             found = True
             absent_cell = cells.nth(5)
-            # 토글(custom-control-input) 방식
             toggle = absent_cell.locator("input.custom-control-input, input[type='checkbox']").first
             if toggle.count() > 0:
                 if toggle.is_checked():
                     print("  ⏭  이미 불참 처리됨")
                     break
-                label = absent_cell.locator("label.custom-control-label").first
-                if label.count() > 0:
-                    label.click()
-                else:
-                    toggle.click(force=True)
+                # opacity:0 + z-index:-1 이므로 JS로 직접 클릭
+                toggle.evaluate("el => el.click()")
             else:
                 # 구버전 버튼 방식 fallback
                 if "변경하기" not in absent_cell.inner_text().strip():
