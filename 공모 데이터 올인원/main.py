@@ -1700,6 +1700,7 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
         """DataTable '결과 없음' 행 판단 — 텍스트 대신 선택 버튼 유무로 확인"""
         try:
             return row.locator(
+                "button:has-text('연결'), a:has-text('연결'), input[value='연결'],"
                 "button:has-text('선택'), a:has-text('선택'), input[value='선택']"
             ).count() == 0
         except Exception:
@@ -1737,10 +1738,21 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
                            f"'{search_name}' — 기대:{'/'.join(_designer_names)}, 실제:{rep_name}({actual_firm})")
                 return False
 
-        btn = row_locator.locator("button:has-text('선택'), a:has-text('선택'), input[value='선택']").first
+        btn = row_locator.locator(
+            "button:has-text('연결'), a:has-text('연결'), input[value='연결'],"
+            "button:has-text('선택'), a:has-text('선택'), input[value='선택']"
+        ).first
         btn.wait_for(state="visible", timeout=5000)
         btn.click()
-        time.sleep(0.2)
+        time.sleep(0.3)
+        # '연결하시겠습니까?' 팝업 → 확인 클릭
+        try:
+            confirm = page.locator("button:has-text('확인')").first
+            if confirm.is_visible():
+                confirm.click()
+                time.sleep(0.3)
+        except Exception:
+            pass
         return True
 
     first_term = (search_name + "종합") if has_suffix_jongap else search_name
