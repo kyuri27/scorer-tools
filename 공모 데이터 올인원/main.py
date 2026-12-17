@@ -1695,12 +1695,9 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
                          and not orig_stripped.startswith("종합건축사사무소"))
 
     def _no_select_btn(row) -> bool:
-        """DataTable '결과 없음' 행 판단 — 텍스트 대신 선택 버튼 유무로 확인"""
+        """DataTable '결과 없음' 행 판단 — TD가 2개 미만이면 빈 결과 행"""
         try:
-            return row.locator(
-                "button:has-text('연결'), a:has-text('연결'), input[value='연결'],"
-                "button:has-text('선택'), a:has-text('선택'), input[value='선택']"
-            ).count() == 0
+            return row.locator("td").count() < 2
         except Exception:
             return True
 
