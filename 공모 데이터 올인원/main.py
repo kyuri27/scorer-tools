@@ -1769,10 +1769,16 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
             print(" 팝업감지", end="", flush=True)
             confirm.first.click()
             print(" 확인클릭 OK")
-            time.sleep(0.3)
+            # 확인 클릭 후 페이지 이동/AJAX 완료 대기
+            try:
+                page.wait_for_load_state("load", timeout=8000)
+            except Exception:
+                pass
+            time.sleep(0.5)
         except Exception:
             # 팝업 없이 바로 연결되는 경우
             print(" (팝업없음)")
+            time.sleep(0.3)
         return True
 
     # 테이블 locator — ID가 바뀌어도 대응 (search box가 있는 DataTable 패턴)
