@@ -556,9 +556,9 @@ def _click_row_toggle_on(row, nth: int) -> tuple:
     if checked:
         return True, "이미 ON"
     # Bootstrap custom-control-input은 opacity:0 + z-index:-1 로 숨겨져 있어
-    # Playwright의 visibility 체크를 통과 못 함 → JS로 직접 click() 호출
+    # Playwright의 visibility 체크를 통과 못 함 → JS로 직접 상태 변경
     try:
-        inp.evaluate("el => el.click()")
+        inp.evaluate("el => { el.checked = true; el.dispatchEvent(new Event('change', {bubbles:true})); el.dispatchEvent(new Event('click', {bubbles:true})); }")
         return True, "변경 완료"
     except Exception as e:
         return False, f"토글 클릭 실패: {e}"
@@ -1581,13 +1581,11 @@ def _create_entry(page, create_url, entry_name, img_path=None):
         time.sleep(0.3)
 
     try:
-        btn = page.get_by_role("button", name="저장하기")
+        btn = page.locator("button:has-text('올리기'), button:has-text('저장하기'), button[type='submit'], input[type='submit']").first
         btn.wait_for(state="visible", timeout=5000)
         btn.click()
-    except Exception:
-        btn = page.locator("button[type='submit'], input[type='submit']").first
-        btn.wait_for(state="visible", timeout=5000)
-        btn.click()
+    except Exception as e:
+        raise Exception(f"저장 버튼 클릭 실패: {e}")
 
     page.wait_for_load_state("load", timeout=15000)
     time.sleep(0.2)
@@ -1743,12 +1741,16 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
             "button:has-text('선택'), a:has-text('선택'), input[value='선택']"
         ).first
         btn.wait_for(state="visible", timeout=5000)
-        btn.click()
-        time.sleep(0.3)
+        # JS로 직접 클릭 (DataTable 렌더링 환경 대응)
+        try:
+            btn.evaluate("el => el.click()")
+        except Exception:
+            btn.click()
+        time.sleep(0.5)
         # '연결하시겠습니까?' 팝업 → 확인 클릭
         try:
-            confirm = page.locator("button:has-text('확인')").first
-            if confirm.is_visible():
+            confirm = page.locator("button:has-text('확인'), .swal2-confirm, .btn-confirm").first
+            if confirm.is_visible(timeout=2000):
                 confirm.click()
                 time.sleep(0.3)
         except Exception:
@@ -1931,9 +1933,9 @@ def upload_result_files(page, contest_id: str, specific_files: list = None):
     page.locator("input[type='file']").first.set_input_files(file_paths)
     time.sleep(0.5)
 
-    btn = page.get_by_role("button", name="저장하기")
-    btn.wait_for(state="visible", timeout=5000)
-    btn.click()
+    upload_btn = page.locator("button:has-text('올리기'), button:has-text('저장하기')").first
+    upload_btn.wait_for(state="visible", timeout=5000)
+    upload_btn.click()
     page.wait_for_load_state("load", timeout=15000)
 
     # 서버 오류 여부 확인
@@ -1953,7 +1955,7 @@ def upload_result_files(page, contest_id: str, specific_files: list = None):
     print("  심사결과 파일 여부 확인 중...")
     if _ensure_judging_toggles_on(page, target_filenames=new_files):
         try:
-            page.get_by_role("button", name="저장하기").click()
+            page.locator("button:has-text('올리기'), button:has-text('저장하기')").first.click()
             page.wait_for_load_state("load", timeout=15000)
             print("  ✅ 토글 저장 완료")
         except Exception as e:
@@ -2004,8 +2006,8 @@ def _manage_jury_absence(page, contest_id, judges, auto_absent_names=None):
                 if toggle.is_checked():
                     print("  ⏭  이미 불참 처리됨")
                     break
-                # opacity:0 + z-index:-1 이므로 JS로 직접 클릭
-                toggle.evaluate("el => el.click()")
+                # opacity:0 + z-index:-1 이므로 JS로 직접 상태 변경
+                toggle.evaluate("el => { el.checked = true; el.dispatchEvent(new Event('change', {bubbles:true})); el.dispatchEvent(new Event('click', {bubbles:true})); }")
             else:
                 # 구버전 버튼 방식 fallback
                 if "변경하기" not in absent_cell.inner_text().strip():
