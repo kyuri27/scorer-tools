@@ -1775,20 +1775,33 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
             print(" (팝업없음)")
         return True
 
+    # 테이블 locator — ID가 바뀌어도 대응 (search box가 있는 DataTable 패턴)
+    def _get_rows():
+        # #dataTable 우선, 없으면 페이지 내 첫 번째 tbody
+        r = page.locator("#dataTable tbody tr")
+        if r.count() > 0:
+            return r
+        r = page.locator("table.dataTable tbody tr")
+        if r.count() > 0:
+            return r
+        return page.locator("table tbody tr")
+
     first_term = (search_name + "종합") if has_suffix_jongap else search_name
     sb.fill(first_term)
-    time.sleep(1.0)
+    time.sleep(1.2)
 
-    rows = page.locator("#dataTable tbody tr")
+    rows = _get_rows()
     count = rows.count()
+    print(f"\n  [건축가검색] '{first_term}' → {count}행", end="", flush=True)
 
     # '길종합' 검색 실패 → '길'로 재시도
     if has_suffix_jongap and (count == 0 or (count == 1 and _no_select_btn(rows.first))):
         print(f"\n  '{first_term}' 검색 결과 없음 → '{search_name}'으로 재시도", end="", flush=True)
         sb.fill(search_name)
-        time.sleep(1.0)
-        rows = page.locator("#dataTable tbody tr")
+        time.sleep(1.2)
+        rows = _get_rows()
         count = rows.count()
+        print(f" → {count}행", end="", flush=True)
 
     # 사무소명 검색 실패 → 대표자명(extra_info 첫 번째)으로 재시도
     _designer_fallback = False
@@ -1797,9 +1810,10 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
         if designer:
             print(f"\n  '{search_name}' 검색 결과 없음 → 대표자명 '{designer}'으로 재시도", end="", flush=True)
             sb.fill(designer)
-            time.sleep(1.0)
-            rows = page.locator("#dataTable tbody tr")
+            time.sleep(1.2)
+            rows = _get_rows()
             count = rows.count()
+            print(f" → {count}행", end="", flush=True)
             _designer_fallback = True
         if not designer or count == 0 or (count == 1 and _no_select_btn(rows.first)):
             msg = f"'{search_name}'" + (f" / '{designer}'" if designer else "") + " — 검색 결과 없음"
