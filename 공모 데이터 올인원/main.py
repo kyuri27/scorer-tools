@@ -1741,20 +1741,28 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
             "button:has-text('선택'), a:has-text('선택'), input[value='선택']"
         ).first
         btn.wait_for(state="visible", timeout=5000)
-        # JS로 직접 클릭 (DataTable 렌더링 환경 대응)
+        print(f"\n     [건축가연결] 버튼 클릭 시도...", end="", flush=True)
         try:
             btn.evaluate("el => el.click()")
-        except Exception:
-            btn.click()
-        time.sleep(0.5)
-        # '연결하시겠습니까?' 팝업 → 확인 클릭
+            print(" JS클릭 OK", end="", flush=True)
+        except Exception as e1:
+            try:
+                btn.click()
+                print(" 일반클릭 OK", end="", flush=True)
+            except Exception as e2:
+                print(f" 실패({e1}/{e2})")
+                return False
+        # '연결하시겠습니까?' 팝업 대기 후 확인
         try:
-            confirm = page.locator("button:has-text('확인'), .swal2-confirm, .btn-confirm").first
-            if confirm.is_visible(timeout=2000):
-                confirm.click()
-                time.sleep(0.3)
+            confirm = page.locator("button:has-text('확인'), .swal2-confirm, .btn-confirm, [class*='confirm']")
+            confirm.first.wait_for(state="visible", timeout=3000)
+            print(" 팝업감지", end="", flush=True)
+            confirm.first.click()
+            print(" 확인클릭 OK")
+            time.sleep(0.3)
         except Exception:
-            pass
+            # 팝업 없이 바로 연결되는 경우
+            print(" (팝업없음)")
         return True
 
     first_term = (search_name + "종합") if has_suffix_jongap else search_name
