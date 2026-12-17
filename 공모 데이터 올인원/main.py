@@ -1896,8 +1896,28 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
             if kw in rows.nth(i).inner_text():
                 return _verify_and_select(rows.nth(i), verify_firm=_designer_fallback)
 
-    print(f"\n  ⚠️ '{search_name}' 동명 결과 {count}개, 자동 판별 불가 → 건너뜁니다")
-    _add_issue("건축가 자동 판별 불가", f"'{search_name}' 동명 {count}개 — 직접 선택 필요")
+    # 사무소명으로 판별 불가 → 대표설계자명으로 재검색
+    if not _designer_fallback and extra_info:
+        designer = extra_info.split(",")[0].strip()
+        if designer:
+            print(f"\n  '{search_name}' 동명 {count}개, 대표설계자 '{designer}'으로 재검색", end="", flush=True)
+            sb.fill(designer)
+            time.sleep(1.2)
+            rows = _get_rows()
+            count = rows.count()
+            print(f" → {count}행", end="", flush=True)
+            if count == 1 and not _no_select_btn(rows.first):
+                return _verify_and_select(rows.first, verify_firm=True)
+            if count > 1:
+                # 대표설계자 검색 결과에서 원래 사무소명으로 disambiguation
+                for i in range(count):
+                    if search_name in rows.nth(i).inner_text():
+                        return _verify_and_select(rows.nth(i), verify_firm=True)
+            if count == 0 or (count == 1 and _no_select_btn(rows.first)):
+                print(f"\n  ⚠️ 대표설계자 '{designer}'도 결과 없음")
+
+    print(f"\n  ⚠️ '{search_name}' 동명 결과 판별 불가 → 건너뜁니다")
+    _add_issue("건축가 자동 판별 불가", f"'{search_name}' — 직접 선택 필요")
     return False
 
 
