@@ -1626,31 +1626,44 @@ def _get_existing_entry_names(page, contest_url, entry_names=None) -> set:
 
     existing = set()
     try:
-        candidates = page.evaluate("""
+        # 모든 TD 텍스트를 가져와서 entry_names와 매칭되는 것을 찾음 (컬럼 위치 무관)
+        all_rows_data = page.evaluate("""
             () => {
                 const rows = document.querySelectorAll('table tbody tr');
                 return Array.from(rows).map(r => {
                     const cells = r.querySelectorAll('td');
-                    if (cells.length < 4) return '';
-                    return cells[3].innerText.trim();
+                    return Array.from(cells).map(c => c.innerText.trim());
                 });
             }
         """)
-        for name in candidates:
-            name = nfc(name)
-            if name and not name.isdigit():
-                existing.add(name)
-    except Exception:
+        # 첫 행으로 컬럼 구조 디버그 출력
+        if all_rows_data:
+            print(f"  [디버그] 첫 행 TD({len(all_rows_data[0])}개): {all_rows_data[0][:5]}")
+        for row_cells in all_rows_data:
+            for cell_text in row_cells:
+                cell_text = nfc(cell_text)
+                if cell_text and not cell_text.isdigit() and len(cell_text) > 1:
+                    existing.add(cell_text)
+    except Exception as ex:
+        print(f"  [디버그] 기존항목 JS 실패: {ex}")
         rows = page.locator("table tbody tr")
         for i in range(rows.count()):
             cells = rows.nth(i).locator("td")
-            if cells.count() >= 4:
-                n = nfc(cells.nth(3).inner_text().strip())
-                if n and not n.isdigit():
+            for j in range(cells.count()):
+                n = nfc(cells.nth(j).inner_text().strip())
+                if n and not n.isdigit() and len(n) > 1:
                     existing.add(n)
 
+    # entry_names 중 실제로 기존에 있는 것만 필터
+    if entry_names:
+        matched = {nfc(e) for e in entry_names if nfc(e) in existing}
+        if matched:
+            print(f"  기존 항목 {len(matched)}개 확인: {', '.join(sorted(matched))}")
+        else:
+            print(f"  기존 항목 없음 (테이블 텍스트 샘플: {list(existing)[:5]})")
+        return matched
     if existing:
-        print(f"  기존 항목 {len(existing)}개: {', '.join(sorted(existing))}")
+        print(f"  기존 항목 {len(existing)}개")
     return existing
 
 
@@ -1790,6 +1803,14 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
             _designer_fallback = True
         if not designer or count == 0 or (count == 1 and _no_select_btn(rows.first)):
             msg = f"'{search_name}'" + (f" / '{designer}'" if designer else "") + " — 검색 결과 없음"
+            if count == 1:
+                # 디버그: 행 내용 출력해서 왜 "빈 결과"로 판단하는지 확인
+                try:
+                    td_cnt = rows.first.locator("td").count()
+                    row_text = rows.first.inner_text()[:80]
+                    print(f"\n  [디버그] 1행 TD수={td_cnt}, 내용='{row_text}'")
+                except Exception:
+                    pass
             print(f"\n  ⚠️ {msg} → 건너뜁니다")
             _add_issue("건축가 검색 실패", msg)
             return False
