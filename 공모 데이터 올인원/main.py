@@ -1717,9 +1717,9 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
     # extra_info에서 대표자명 목록 추출 (검증용)
     _designer_names = [n.strip() for n in extra_info.split(",") if n.strip()] if extra_info else []
 
-    def _verify_and_select(row_locator, verify_firm=False) -> bool:
-        """사무소명·대표자명 확인 후 선택. 불일치 시 이슈 기록 후 False 반환.
-        verify_firm=True: 대표자명 폴백 검색 결과 — 사무소명도 추가 검증."""
+    def _mismatch(row_locator, verify_firm=False):
+        """사무소명·대표자명 확인. 맞으면 None, 다르면 (이슈 종류, 설명).
+        verify_firm=True: 대표자명 검색 결과 — 사무소명도 추가 검증."""
         try:
             cells = row_locator.locator("td")
             cc = cells.count()
@@ -1728,24 +1728,19 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
         except Exception:
             actual_firm = rep_name = ""
 
-        # 대표자명 폴백으로 찾은 경우: 사무소명이 기대값과 일치하는지 확인
         if verify_firm and search_name and actual_firm:
-            cleaned_actual = _clean_architect_name(actual_firm)
-            if cleaned_actual != search_name:
-                print(f"\n  ⚠️  사무소명 불일치! 기대: {search_name}  실제: {actual_firm} (대표: {rep_name})")
-                _add_issue("건축가 사무소명 불일치",
-                           f"기대:'{search_name}', 실제:'{actual_firm}'(대표:{rep_name}) — 직접 확인 필요")
-                return False
+            if _clean_architect_name(actual_firm) != search_name:
+                return ("건축가 사무소명 불일치",
+                        f"기대:'{search_name}', 실제:'{actual_firm}'(대표:{rep_name}) — 직접 확인 필요")
 
-        # 대표자명 확인 (사무소명이 맞더라도 사람이 다를 수 있으므로)
+        # 사무소명이 맞더라도 사람이 다를 수 있으므로 대표자명 확인
         if _designer_names and rep_name:
-            matched = any(d in rep_name or rep_name in d for d in _designer_names if d)
-            if not matched:
-                print(f"\n  ⚠️  대표자명 불일치! 기대: {'/'.join(_designer_names)}  실제: {rep_name} ({actual_firm})")
-                _add_issue("건축가 대표자명 불일치",
-                           f"'{search_name}' — 기대:{'/'.join(_designer_names)}, 실제:{rep_name}({actual_firm})")
-                return False
+            if not any(d in rep_name or rep_name in d for d in _designer_names):
+                return ("건축가 대표자명 불일치",
+                        f"'{search_name}' — 기대:{'/'.join(_designer_names)}, 실제:{rep_name}({actual_firm})")
+        return None
 
+    def _connect(row_locator) -> bool:
         btn = row_locator.locator(
             "button:has-text('연결'), a:has-text('연결'), input[value='연결'],"
             "button:has-text('선택'), a:has-text('선택'), input[value='선택']"
@@ -1809,39 +1804,22 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
         count = rows.count()
         print(f" → {count}행", end="", flush=True)
 
-    # 사무소명 검색 실패 → 대표자명(extra_info 첫 번째)으로 재시도
-    _designer_fallback = False
-    if count == 0 or (count == 1 and _no_select_btn(rows.first)):
-        designer = extra_info.split(",")[0].strip() if extra_info else ""
-        if designer:
-            print(f"\n  '{search_name}' 검색 결과 없음 → 대표자명 '{designer}'으로 재시도", end="", flush=True)
-            sb.fill(designer)
-            time.sleep(1.2)
-            rows = _get_rows()
-            count = rows.count()
-            print(f" → {count}행", end="", flush=True)
-            _designer_fallback = True
-        if not designer or count == 0 or (count == 1 and _no_select_btn(rows.first)):
-            msg = f"'{search_name}'" + (f" / '{designer}'" if designer else "") + " — 검색 결과 없음"
-            if count == 1:
-                # 디버그: 행 내용 출력해서 왜 "빈 결과"로 판단하는지 확인
-                try:
-                    td_cnt = rows.first.locator("td").count()
-                    row_text = rows.first.inner_text()[:80]
-                    print(f"\n  [디버그] 1행 TD수={td_cnt}, 내용='{row_text}'")
-                except Exception:
-                    pass
-            print(f"\n  ⚠️ {msg} → 건너뜁니다")
-            _add_issue("건축가 검색 실패", msg)
-            return False
+    rejected = []  # 골랐지만 검증에서 탈락한 후보들
 
-    if count == 1:
-        return _verify_and_select(rows.first, verify_firm=_designer_fallback)
+    def _try(row_locator) -> bool:
+        problem = _mismatch(row_locator)
+        if problem:
+            rejected.append(problem)
+            return False
+        return True
+
+    if count == 1 and not _no_select_btn(rows.first) and _try(rows.first):
+        return _connect(rows.first)
 
     # 핵심 사무소명이 정확히 일치하는 행이 1개뿐이면 자동 선택
     # 테이블 컬럼: ID(0) | 이미지(1) | 이름(2) | 대표자명(3) | 검색키워드(4)
     exact_matches = []
-    for i in range(count):
+    for i in range(count if count > 1 else 0):
         cells = rows.nth(i).locator("td")
         cc = cells.count()
         if cc == 0:
@@ -1850,16 +1828,12 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
         row_office_name = cells.nth(name_col).inner_text().strip()
         if _clean_architect_name(row_office_name) == search_name:
             exact_matches.append(i)
-    if len(exact_matches) == 1:
-        i = exact_matches[0]
+    if len(exact_matches) == 1 and _try(rows.nth(exact_matches[0])):
         print(f"     '{search_name}' 핵심명 정확 일치 → 자동 선택")
-        return _verify_and_select(rows.nth(i))
+        return _connect(rows.nth(exact_matches[0]))
 
     keywords = [e.strip() for e in extra_info.split(",") if e.strip()] if extra_info else []
 
-    # 대표자명 폴백으로 검색한 경우, 원래 사무소 핵심명을 disambiguation 1순위 키워드로 추가
-    # 예) '에스에이' 검색 실패 → '김주영' 재검색 → 그랑/에스에이 두 결과
-    #     → keywords 앞에 '에스에이' 추가 → '에스에이'가 포함된 행(건축사사무소 에스에이) 선택
     if search_name and search_name not in keywords:
         keywords.insert(0, search_name)
 
@@ -1888,36 +1862,38 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
         candidate_indices = exact_matches
         disambig_keywords = [kw for kw in keywords if kw != search_name]
     else:
-        candidate_indices = list(range(count))
+        candidate_indices = list(range(count)) if count > 1 else []
         disambig_keywords = keywords
 
     for kw in disambig_keywords:
         for i in candidate_indices:
-            if kw in rows.nth(i).inner_text():
-                return _verify_and_select(rows.nth(i), verify_firm=_designer_fallback)
+            if kw in rows.nth(i).inner_text() and _try(rows.nth(i)):
+                return _connect(rows.nth(i))
 
-    # 사무소명으로 판별 불가 → 대표설계자명으로 재검색
-    if not _designer_fallback and extra_info:
-        designer = extra_info.split(",")[0].strip()
-        if designer:
-            print(f"\n  '{search_name}' 동명 {count}개, 대표설계자 '{designer}'으로 재검색", end="", flush=True)
-            sb.fill(designer)
-            time.sleep(1.2)
-            rows = _get_rows()
-            count = rows.count()
-            print(f" → {count}행", end="", flush=True)
-            if count == 1 and not _no_select_btn(rows.first):
-                return _verify_and_select(rows.first, verify_firm=True)
-            if count > 1:
-                # 대표설계자 검색 결과에서 원래 사무소명으로 disambiguation
-                for i in range(count):
-                    if search_name in rows.nth(i).inner_text():
-                        return _verify_and_select(rows.nth(i), verify_firm=True)
-            if count == 0 or (count == 1 and _no_select_btn(rows.first)):
-                print(f"\n  ⚠️ 대표설계자 '{designer}'도 결과 없음")
+    # 사무소명 검색으로 못 정하면(0건·다수·대표자 불일치) 항상 대표설계자명으로 재검색
+    for designer in _designer_names:
+        print(f"\n  '{search_name}' 사무소명으로 선택 불가 → 대표설계자 '{designer}'으로 재검색", end="", flush=True)
+        sb.fill(designer)
+        time.sleep(1.2)
+        rows = _get_rows()
+        count = rows.count()
+        if count == 1 and _no_select_btn(rows.first):
+            count = 0
+        print(f" → {count}행", end="", flush=True)
+        for i in range(count):
+            problem = _mismatch(rows.nth(i), verify_firm=True)
+            if not problem:
+                return _connect(rows.nth(i))
+            if count == 1:
+                rejected.append(problem)
 
-    print(f"\n  ⚠️ '{search_name}' 동명 결과 판별 불가 → 건너뜁니다")
-    _add_issue("건축가 자동 판별 불가", f"'{search_name}' — 직접 선택 필요")
+    if rejected:
+        category, msg = rejected[-1]
+    else:
+        category = "건축가 검색 실패"
+        msg = f"'{search_name}'" + (f" / '{'/'.join(_designer_names)}'" if _designer_names else "") + " — 선택 가능한 결과 없음"
+    print(f"\n  ⚠️ {msg} → 건너뜁니다")
+    _add_issue(category, msg)
     return False
 
 

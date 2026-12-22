@@ -129,22 +129,16 @@ HTML 도구의 버튼 클릭 시 → 자동으로 모드 1 또는 6 실행.
 4. 완전 실패 → `_issues`에 로그 후 `False` 반환
 
 **선택 로직:**
-1. 결과 1건 → `_verify_and_select(verify_firm=_designer_fallback)` 호출
-2. 결과 다건 → `_clean_architect_name` 정규화 후 정확 일치(exact_matches) 찾기
-   - exact_matches == 1: 해당 행 자동 선택
-   - exact_matches > 1: **그 행들 안에서만** `search_name`을 제외한 키워드로 disambiguation
-   - exact_matches == 0: 전체 행에서 키워드 매칭
-3. keyword 매칭도 실패 → `pause_for_user()`
+1. 결과 1건 → `_mismatch`로 검증 후 통과하면 `_connect`
+2. 결과 다건 → 정확 일치(exact_matches) → 키워드 매칭 순. 검증 탈락 행은 건너뛰고 다음 후보 확인
+3. 위에서 못 정하면(0건·다수·대표자명 불일치) **항상 대표설계자명으로 재검색**, 사무소명·대표자명이 모두 맞는 행 연결
+4. 그래도 없으면 `_issues` 기록 후 `False`
 
-**`_no_select_btn(row)` (내부 함수):**
-- DataTable "No data" 텍스트가 아닌 **선택 버튼 유무**로 빈 결과 판단 (한국어 DataTable 대응)
-- `button:has-text('선택'), a:has-text('선택'), input[value='선택']` count == 0 이면 빈 결과
-
-**`_verify_and_select(row_locator, verify_firm=False)` (내부 함수):**
-- `verify_firm=True`이면: 행의 사무소명(3열)을 `_clean_architect_name`으로 정규화 후 `search_name`과 비교, 불일치 시 `_issues`에 기록 후 `False` 반환
-- `_designer_names`가 있으면: 행의 대표자명(4열)과 비교, 불일치 시 `_issues`에 기록 후 `False` 반환
-- 검증 통과 시 선택 버튼 클릭 후 `True` 반환
-- **대표자명 fallback 후에는 항상 `verify_firm=True`** (`_designer_fallback` 플래그)
+**내부 함수:**
+- `_no_select_btn(row)`: TD 2개 미만이면 빈 결과 행
+- `_get_rows()`: `#dataTable` → `table.dataTable` → `table` 순 fallback
+- `_mismatch(row, verify_firm)`: 일치하면 `None`, 아니면 (이슈 종류, 설명). 여기서는 `_issues`에 기록하지 않음
+- `_connect(row)`: `연결`(구 `선택`) 버튼 JS 클릭 → 확인 팝업 `확인` → 페이지 로드 대기(없으면 `ERR_ABORTED`)
 
 **검색 대기:** 0.7초 → 1.0초로 증가 (DataTable debounce 대응)
 
@@ -172,6 +166,11 @@ HTML 도구의 버튼 클릭 시 → 자동으로 모드 1 또는 6 실행.
 ### 입상작 등록 (`_create_entry`)
 - 저장 후 URL에 `/create/`가 여전히 있으면 등록 실패로 간주 → Exception 발생
 - 폼의 `공개여부` 드롭다운 → 자동으로 `"공개"` 선택
+
+## scorer.co.kr 화면 변경 대응 (2026-12)
+- 심사위원 예비/불참/추가 여부: 버튼 → Bootstrap 토글(`input.custom-control-input`, 화면상 숨김). `click()` 대신 JS로 `checked=true` + `change`/`click` 이벤트. 확인 팝업 없음. 추가여부는 되돌릴 수 없어 터미널에서 확인 후 변경
+- 결과 파일 업로드 버튼: `저장하기` → `올리기`
+- 건축가 연결 버튼: `선택` → `연결` + 확인 팝업
 
 ## 알려진 이슈 및 해결책
 
