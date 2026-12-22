@@ -529,8 +529,8 @@ def find_left_table_last_row(page, expected_name=""):
             all_rows = page.locator(f'tr:has-text("{expected_name}")')
             for i in range(all_rows.count()):
                 row = all_rows.nth(i)
-                # 토글(custom-control-input) 또는 구버전 "변경하기" 버튼이 있고 선택 버튼은 없는 행
-                has_toggle = row.locator("input.custom-control-input").count() > 0
+                # 토글 또는 구버전 "변경하기" 버튼이 있고 선택 버튼은 없는 행
+                has_toggle = row.locator("input.js-jury-flag").count() > 0
                 has_change_btn = row.locator('button:has-text("변경하기")').count() > 0
                 has_select_btn = row.locator('button:has-text("선택")').count() > 0
                 if (has_toggle or has_change_btn) and not has_select_btn:
@@ -541,24 +541,19 @@ def find_left_table_last_row(page, expected_name=""):
 
 
 def _click_row_toggle_on(row, nth: int) -> tuple:
-    """row 안의 nth번째 custom-control 토글을 ON으로 설정.
-    이미 ON이면 건너뜀. (success, msg) 반환."""
-    toggles = row.locator("input.custom-control-input")
-    cnt = toggles.count()
-    print(f"     (토글 {cnt}개 감지, {nth}번째 사용)")
-    if cnt <= nth:
-        return False, f"토글이 {cnt}개뿐 (필요: {nth + 1}번째)"
+    """row의 nth번째 토글(0=예비, 1=불참, 2=추가)을 ON. (success, msg) 반환.
+    누르는 즉시 /flag 로 저장되므로 응답까지 확인."""
+    toggles = row.locator("input.js-jury-flag")
+    if toggles.count() <= nth:
+        return False, f"토글이 {toggles.count()}개뿐 (필요: {nth + 1}번째)"
     inp = toggles.nth(nth)
     try:
-        checked = inp.is_checked()
-    except Exception as e:
-        return False, f"상태 확인 실패: {e}"
-    if checked:
-        return True, "이미 ON"
-    # Bootstrap custom-control-input은 opacity:0 + z-index:-1 로 숨겨져 있어
-    # Playwright의 visibility 체크를 통과 못 함 → JS로 직접 상태 변경
-    try:
-        inp.evaluate("el => { el.checked = true; el.dispatchEvent(new Event('change', {bubbles:true})); el.dispatchEvent(new Event('click', {bubbles:true})); }")
+        if inp.is_checked():
+            return True, "이미 ON"
+        with row.page.expect_response(lambda r: r.url.endswith("/flag"), timeout=10000) as res:
+            inp.click()
+        if not res.value.ok or res.value.json().get("success") is not True:
+            return False, f"저장 실패 (HTTP {res.value.status})"
         return True, "변경 완료"
     except Exception as e:
         return False, f"토글 클릭 실패: {e}"
@@ -610,6 +605,36 @@ def confirm_and_set_additional_judges(page, newly_added: list):
             print(f"    ❌ 오류: {e}")
 
 
+def _wait_table(page, table_id, term=None):
+    """검색 표는 서버에서 결과를 받아옴 → term 검색 응답이 화면에 반영될 때까지 대기"""
+    page.wait_for_function("""([id, term]) => {
+        const $ = window.jQuery;
+        if (!$ || !$.fn.dataTable || !$.fn.dataTable.isDataTable('#' + id)) return false;
+        const dt = $('#' + id).DataTable(), p = dt.ajax.params(), j = dt.ajax.json();
+        return !!p && !!j && Number(p.draw) === Number(j.draw) && (term === null || p.search.value === term);
+    }""", arg=[table_id, term], timeout=15000)
+
+
+def _click_connect(page, button):
+    """'연결' → '확인' → 저장 성공 시 사이트가 새로고침. 실패 알림이 뜨면 예외."""
+    button.click(timeout=5000)
+    confirm = page.locator(".swal2-confirm")
+    confirm.wait_for(state="visible", timeout=5000)
+    page.evaluate("window.__beforeConnect = true")
+    confirm.click()
+    page.wait_for_function("""() => {
+        const t = document.querySelector('.swal2-title')?.textContent || '';
+        return !window.__beforeConnect || t.includes('못했') || t.startsWith('이미');
+    }""", timeout=15000)
+    if page.evaluate("!!window.__beforeConnect"):
+        popup = page.locator(".swal2-popup").inner_text()
+        page.locator(".swal2-confirm").click()
+        if not popup.startswith("이미"):
+            raise Exception(" ".join(popup.split()))
+    page.wait_for_load_state("load", timeout=15000)
+
+
+
 def add_judge(page, judge: dict, is_additional: bool = False) -> tuple:
     """심사위원 한 명 추가. (success: bool, msg: str) 반환
     is_additional=True: 선택 후 '추가 여부' 변경하기(nth(2))도 클릭."""
@@ -618,47 +643,25 @@ def add_judge(page, judge: dict, is_additional: bool = False) -> tuple:
     print(f"  → 검색: {name} ({affiliation})")
 
     try:
-        sb = page.locator('input[aria-controls="dataTable"]')
+        sb = page.locator('input[aria-controls="jury-search-table"]')
         sb.wait_for(state="visible", timeout=5000)
-        # DataTable JS 바인딩 완료 대기 — 첫 검색 시 tbody tr이 나타날 때까지 대기
-        for _ in range(20):
-            if page.locator('#dataTable tbody tr').count() > 0:
-                break
-            page.wait_for_timeout(150)
+        _wait_table(page, 'jury-search-table')
         sb.click()
-        sb.fill("")
-        page.wait_for_timeout(300)   # 이전 검색 결과 리셋 대기
         sb.fill(name)
     except Exception:
         return False, "검색 박스를 찾지 못함"
 
     def _wait_stable():
-        """DataTable debounce(400ms) 후 행 수 안정화 대기"""
-        page.wait_for_timeout(600)
-        _prev = -1
-        _s = 0
-        for _ in range(30):
-            page.wait_for_timeout(100)
-            _cur = page.locator('#dataTable tbody tr').count()
-            if _cur == _prev:
-                _s += 1
-                if _s >= 2:
-                    break
-            else:
-                _s = 0
-            _prev = _cur
-        return page.locator('#dataTable tbody tr').count()
-
-    rc = _wait_stable()
+        _wait_table(page, 'jury-search-table', name)
 
     def _read_all_rows():
-        """소속 컬럼(index 4)만 추출 — 전체 행 텍스트 사용 시 유사도가 희석되는 문제 방지"""
+        """소속 컬럼(index 3)만 추출 — 전체 행 텍스트 사용 시 유사도가 희석되는 문제 방지"""
         try:
             return page.evaluate("""
-                () => Array.from(document.querySelectorAll('#dataTable tbody tr'))
+                () => Array.from(document.querySelectorAll('#jury-search-table tbody tr'))
                            .map(r => {
                                const cells = r.querySelectorAll('td');
-                               if (cells.length >= 5) return cells[4].innerText.trim();
+                               if (cells.length >= 4) return cells[3].innerText.trim();
                                return r.innerText.trim();
                            })
             """) or []
@@ -669,21 +672,11 @@ def add_judge(page, judge: dict, is_additional: bool = False) -> tuple:
         """이름 포함 여부 확인용 전체 행 텍스트"""
         try:
             return page.evaluate("""
-                () => Array.from(document.querySelectorAll('#dataTable tbody tr'))
+                () => Array.from(document.querySelectorAll('#jury-search-table tbody tr'))
                            .map(r => r.innerText || '')
             """) or []
         except Exception:
             return []
-
-    # 10명 이상이면 필터 미적용(DataTable 미초기화) 가능성 — 이름 포함 여부 확인 후 재시도
-    if rc >= 10:
-        rows_text = _read_all_rows_full()
-        if not any(name in t for t in rows_text[:10]):
-            sb2 = page.locator('input[aria-controls="dataTable"]')
-            sb2.fill("")
-            page.wait_for_timeout(400)
-            sb2.fill(name)
-            rc = _wait_stable()
 
     def _collect_all_pages() -> list:
         """검색 결과 전체 페이지를 순회하며 (page_num, row_idx, affiliation_text, full_text) 수집.
@@ -693,9 +686,9 @@ def add_judge(page, judge: dict, is_additional: bool = False) -> tuple:
         while True:
             try:
                 page_data = page.evaluate("""
-                    () => Array.from(document.querySelectorAll('#dataTable tbody tr')).map(r => {
+                    () => Array.from(document.querySelectorAll('#jury-search-table tbody tr')).map(r => {
                         const cells = r.querySelectorAll('td');
-                        const aff = cells.length >= 5 ? cells[4].innerText.trim() : '';
+                        const aff = cells.length >= 4 ? cells[3].innerText.trim() : '';
                         return { aff, full: r.innerText || '' };
                     })
                 """) or []
@@ -703,10 +696,10 @@ def add_judge(page, judge: dict, is_additional: bool = False) -> tuple:
                 page_data = []
             if page_data:
                 first_full = page_data[0].get("full", "")
-                if not ("No data" in first_full or ("데이터" in first_full and "없" in first_full)):
+                if page.locator('#jury-search-table tbody button').count() > 0:
                     for i, d in enumerate(page_data):
                         collected.append((current, i, d.get("aff", ""), d.get("full", "")))
-            next_btn = page.locator('#dataTable_next')
+            next_btn = page.locator('#jury-search-table_next')
             if next_btn.count() == 0:
                 break
             next_cls = next_btn.get_attribute('class') or ''
@@ -718,6 +711,7 @@ def add_judge(page, judge: dict, is_additional: bool = False) -> tuple:
         return collected
 
     try:
+        _wait_stable()
         all_rows = _collect_all_pages()
         rc = len(all_rows)
         if rc == 0:
@@ -766,29 +760,28 @@ def add_judge(page, judge: dict, is_additional: bool = False) -> tuple:
         # 현재 위치(마지막 페이지)에서 target_page로 이동
         current_page = total_pages
         if current_page != target_page:
-            first_btn = page.locator('#dataTable_first')
+            first_btn = page.locator('#jury-search-table_first')
             if first_btn.count() > 0:
                 first_btn.click()
                 _wait_stable()
             else:
-                prev_btn = page.locator('#dataTable_previous')
+                prev_btn = page.locator('#jury-search-table_previous')
                 for _ in range(current_page - 1):
                     if 'disabled' in (prev_btn.get_attribute('class') or ''):
                         break
                     prev_btn.click()
                     _wait_stable()
             for _ in range(target_page - 1):
-                page.locator('#dataTable_next').click()
+                page.locator('#jury-search-table_next').click()
                 _wait_stable()
 
-        rows = page.locator('#dataTable tbody tr')
+        rows = page.locator('#jury-search-table tbody tr')
         target = rows.nth(target_idx)
-        btn = target.locator('button:has-text("선택"), a:has-text("선택"), input[value="선택"]').first
-        if btn.count() == 0:
-            return False, "'선택' 버튼 없음"
-        btn.wait_for(state="visible", timeout=5000)
-        btn.click(timeout=5000)
-        page.wait_for_timeout(ACTION_WAIT_MS)
+        btn = target.locator(".js-jury-connect")
+        if btn.count() > 0:
+            _click_connect(page, btn.first)
+        elif "연결됨" not in target.inner_text():
+            return False, "'연결' 버튼 없음"
 
     except Exception as e:
         err = str(e)
@@ -1067,21 +1060,8 @@ def extract_core_keyword(name: str) -> str:
     return kw
 
 
-def _wait_for_org_table(page):
-    """DataTable 필터 완료 대기 (1행 이상 + 2회 연속 안정)"""
-    page.wait_for_timeout(200)
-    _prev_rc = -1
-    _stable = 0
-    for _ in range(28):
-        page.wait_for_timeout(100)
-        _cur_rc = page.locator('#dataTable tbody tr').count()
-        if _cur_rc > 0 and _cur_rc == _prev_rc:
-            _stable += 1
-            if _stable >= 2:
-                break
-        else:
-            _stable = 0
-        _prev_rc = _cur_rc
+def _wait_for_org_table(page, term=None):
+    _wait_table(page, 'organization-search-table', term)
 
 
 def _collect_all_table_rows(page) -> list:
@@ -1090,11 +1070,11 @@ def _collect_all_table_rows(page) -> list:
     current_page = 1
 
     while True:
-        rows = page.locator('#dataTable tbody tr')
+        rows = page.locator('#organization-search-table tbody tr')
         rc = rows.count()
         if rc > 0:
             first_text = rows.nth(0).inner_text()
-            if not ("No data" in first_text or ("데이터" in first_text and "없" in first_text)):
+            if page.locator('#organization-search-table tbody button').count() > 0:
                 for i in range(rc):
                     # 컬럼: ID / 이미지 / 이름 / 버튼 → 이름(index 2)만 사용
                     cells = rows.nth(i).locator('td')
@@ -1105,7 +1085,7 @@ def _collect_all_table_rows(page) -> list:
                     all_rows.append((current_page, i, text))
 
         # 다음 페이지 버튼 확인
-        next_btn = page.locator('#dataTable_next')
+        next_btn = page.locator('#organization-search-table_next')
         if next_btn.count() == 0:
             break
         next_cls = next_btn.get_attribute('class') or ''
@@ -1119,14 +1099,11 @@ def _collect_all_table_rows(page) -> list:
 
 
 def _search_org_and_select(page, search_term, original_name) -> bool:
-    sb = page.locator('input[aria-controls="dataTable"]')
+    sb = page.locator('input[aria-controls="organization-search-table"]')
     sb.wait_for(state="visible", timeout=5000)
-    sb.click()
-    sb.fill("")
-    page.wait_for_timeout(400)   # DataTable이 clear 처리 후 안정화 대기
-    sb.fill(search_term)
-    page.wait_for_timeout(500)   # DataTable 디바운스(~400ms) 후 필터 완료 대기
     _wait_for_org_table(page)
+    sb.fill(search_term)
+    _wait_for_org_table(page, search_term)
 
     all_rows = _collect_all_table_rows(page)
     total_pages = all_rows[-1][0] if all_rows else 0
@@ -1160,13 +1137,13 @@ def _search_org_and_select(page, search_term, original_name) -> bool:
     # 현재 위치(마지막 페이지)에서 target_page로 이동
     current_page = total_pages
     if current_page != target_page:
-        first_btn = page.locator('#dataTable_first')
+        first_btn = page.locator('#organization-search-table_first')
         if first_btn.count() > 0:
             first_btn.click()
             _wait_for_org_table(page)
         else:
             # first 버튼 없으면 previous 반복
-            prev_btn = page.locator('#dataTable_previous')
+            prev_btn = page.locator('#organization-search-table_previous')
             for _ in range(current_page - 1):
                 if 'disabled' in (prev_btn.get_attribute('class') or ''):
                     break
@@ -1174,17 +1151,15 @@ def _search_org_and_select(page, search_term, original_name) -> bool:
                 _wait_for_org_table(page)
         # target_page까지 next 클릭
         for _ in range(target_page - 1):
-            page.locator('#dataTable_next').click()
+            page.locator('#organization-search-table_next').click()
             _wait_for_org_table(page)
 
-    rows = page.locator('#dataTable tbody tr')
+    rows = page.locator('#organization-search-table tbody tr')
     target = rows.nth(target_row_idx)
-    btn = target.locator('button:has-text("선택")')
+    btn = target.locator(".js-organization-connect")
     if btn.count() == 0:
-        return False
-    btn.first.wait_for(state="visible", timeout=5000)
-    btn.first.click(timeout=5000)
-    page.wait_for_timeout(ACTION_WAIT_MS)
+        return "연결됨" in target.inner_text()
+    _click_connect(page, btn.first)
     return True
 
 
@@ -1210,7 +1185,7 @@ def run_organization_input(page, comp_id: str, agency: str = None):
 
     # 이미 등록 확인
     try:
-        cells = page.locator("table:not(#dataTable) td b")
+        cells = page.locator("table.table-hover tbody td.fw-semibold")
         for i in range(cells.count()):
             rn = cells.nth(i).inner_text().strip()
             name_n, rn_n = normalize(name), normalize(rn)
@@ -1591,7 +1566,7 @@ def _create_entry(page, create_url, entry_name, img_path=None):
     time.sleep(0.2)
 
     # 저장 실패 감지 — 서버 검증 실패 시 예외 없이 등록 폼에 그대로 머무는 경우가 있음
-    if "/create/" in page.url:
+    if page.url.rstrip("/").split("?")[0].endswith("/create") or "/create/" in page.url:
         err_msg = ""
         try:
             err_msg = page.locator(".alert, .error, .invalid-feedback, .text-danger").first.inner_text(timeout=1000)
@@ -1688,7 +1663,7 @@ def _go_to_architect_manage(page, contest_url, entry_name):
     row = page.locator("table tbody tr").filter(has_text=entry_name).first
     row.wait_for(state="visible", timeout=5000)
     try:
-        btn = row.locator("a[href*='architect_manage']").first
+        btn = row.locator("a[href$='/architect']").first
         btn.wait_for(state="visible", timeout=3000)
         btn.click()
     except Exception:
@@ -1697,13 +1672,8 @@ def _go_to_architect_manage(page, contest_url, entry_name):
 
 
 def _get_assigned_architect_names(page) -> list:
-    assigned = []
-    rows = page.locator("table tbody tr")
-    for i in range(rows.count()):
-        row = rows.nth(i)
-        if row.locator("button:has-text('삭제하기')").count() > 0:
-            assigned.append(row.inner_text().replace("삭제하기", "").strip())
-    return assigned
+    buttons = page.locator(".js-architect-disconnect")
+    return [buttons.nth(i).get_attribute("data-name") or "" for i in range(buttons.count())]
 
 
 def _select_architect(page, search_name, extra_info, original_name="") -> bool:
@@ -1754,55 +1724,27 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
         return None
 
     def _connect(row_locator) -> bool:
-        btn = row_locator.locator(
-            "button:has-text('연결'), a:has-text('연결'), input[value='연결'],"
-            "button:has-text('선택'), a:has-text('선택'), input[value='선택']"
-        ).first
-        btn.wait_for(state="visible", timeout=5000)
-        print(f"\n     [건축가연결] 버튼 클릭 시도...", end="", flush=True)
+        btn = row_locator.locator(".js-architect-connect")
+        if btn.count() == 0:
+            return "연결됨" in row_locator.inner_text()
+        print(f"\n     [건축가연결] ...", end="", flush=True)
         try:
-            btn.evaluate("el => el.click()")
-            print(" JS클릭 OK", end="", flush=True)
-        except Exception as e1:
-            try:
-                btn.click()
-                print(" 일반클릭 OK", end="", flush=True)
-            except Exception as e2:
-                print(f" 실패({e1}/{e2})")
-                return False
-        # '연결하시겠습니까?' 팝업 대기 후 확인
-        try:
-            confirm = page.locator("button:has-text('확인'), .swal2-confirm, .btn-confirm, [class*='confirm']")
-            confirm.first.wait_for(state="visible", timeout=3000)
-            print(" 팝업감지", end="", flush=True)
-            # 확인 후 AJAX → 페이지 새로고침까지 기다림 (time.sleep은 그동안 이벤트 처리를 멈춤)
-            try:
-                with page.expect_navigation(wait_until="load", timeout=5000):
-                    confirm.first.click()
-            except Exception:
-                pass
-            print(" 확인클릭 OK")
-            page.wait_for_timeout(500)
-        except Exception:
-            # 팝업 없이 바로 연결되는 경우
-            print(" (팝업없음)")
-            time.sleep(0.3)
+            _click_connect(page, btn.first)
+        except Exception as e:
+            print(f" 실패: {e}")
+            _add_issue("건축가 연결 실패", f"'{search_name}' — {e}")
+            return False
+        print(" 연결 OK", end="")
         return True
 
     # 테이블 locator — ID가 바뀌어도 대응 (search box가 있는 DataTable 패턴)
     def _get_rows():
-        # #dataTable 우선, 없으면 페이지 내 첫 번째 tbody
-        r = page.locator("#dataTable tbody tr")
-        if r.count() > 0:
-            return r
-        r = page.locator("table.dataTable tbody tr")
-        if r.count() > 0:
-            return r
-        return page.locator("table tbody tr")
+        return page.locator("#architect-search-table tbody tr")
 
+    _wait_table(page, 'architect-search-table')
     first_term = (search_name + "종합") if has_suffix_jongap else search_name
     sb.fill(first_term)
-    time.sleep(1.2)
+    _wait_table(page, 'architect-search-table', first_term)
 
     rows = _get_rows()
     count = rows.count()
@@ -1812,7 +1754,7 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
     if has_suffix_jongap and (count == 0 or (count == 1 and _no_select_btn(rows.first))):
         print(f"\n  '{first_term}' 검색 결과 없음 → '{search_name}'으로 재시도", end="", flush=True)
         sb.fill(search_name)
-        time.sleep(1.2)
+        _wait_table(page, 'architect-search-table', search_name)
         rows = _get_rows()
         count = rows.count()
         print(f" → {count}행", end="", flush=True)
@@ -1887,7 +1829,7 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
     for designer in _designer_names:
         print(f"\n  '{search_name}' 사무소명으로 선택 불가 → 대표설계자 '{designer}'으로 재검색", end="", flush=True)
         sb.fill(designer)
-        time.sleep(1.2)
+        _wait_table(page, 'architect-search-table', designer)
         rows = _get_rows()
         count = rows.count()
         if count == 1 and _no_select_btn(rows.first):
@@ -2009,12 +1951,8 @@ def upload_result_files(page, contest_id: str, specific_files: list = None):
 
     print("  심사결과 파일 여부 확인 중...")
     if _ensure_judging_toggles_on(page, target_filenames=new_files):
-        try:
-            page.locator("button:has-text('올리기'), button:has-text('저장하기')").first.click()
-            page.wait_for_load_state("load", timeout=15000)
-            print("  ✅ 토글 저장 완료")
-        except Exception as e:
-            print(f"  ⚠️ 토글 저장 오류: {e}")
+        page.wait_for_timeout(1500)  # 바로 저장되는 요청이 끝날 때까지
+        print("  ✅ 토글 저장 완료")
     else:
         print("  ✅ 새로 업로드된 파일 심사결과 파일 여부 ON")
 
@@ -2041,7 +1979,7 @@ def _manage_jury_absence(page, contest_id, judges, auto_absent_names=None):
     page.goto(url)
     page.wait_for_load_state("load", timeout=15000)
 
-    table = page.locator("table").first
+    table = page.locator("table.table-hover").first
     for judge in absent:
         label = "(자동)" if judge.get("_auto") else ""
         name = nfc(judge["name"])
@@ -2055,23 +1993,10 @@ def _manage_jury_absence(page, contest_id, judges, auto_absent_names=None):
             if nfc(cells.nth(2).inner_text().strip()) != name:
                 continue
             found = True
-            absent_cell = cells.nth(5)
-            toggle = absent_cell.locator("input.custom-control-input, input[type='checkbox']").first
-            if toggle.count() > 0:
-                if toggle.is_checked():
-                    print("  ⏭  이미 불참 처리됨")
-                    break
-                # opacity:0 + z-index:-1 이므로 JS로 직접 상태 변경
-                toggle.evaluate("el => { el.checked = true; el.dispatchEvent(new Event('change', {bubbles:true})); el.dispatchEvent(new Event('click', {bubbles:true})); }")
-            else:
-                # 구버전 버튼 방식 fallback
-                if "변경하기" not in absent_cell.inner_text().strip():
-                    print("  ⏭  이미 불참 처리됨")
-                    break
-                absent_cell.locator("button, a").first.click()
-            time.sleep(0.8)
-            page.wait_for_load_state("load", timeout=10000)
-            print("  ✅")
+            ok, msg = _click_row_toggle_on(rows.nth(i), nth=1)
+            print(f"  ✅ {msg}" if ok else f"  ❌ {msg}")
+            if not ok:
+                _add_issue("불참 처리 실패", f"'{judge['name']}' — {msg}")
             break
         if not found:
             print(f"\n  ⚠️ '{judge['name']}' 을(를) 목록에서 찾지 못함")

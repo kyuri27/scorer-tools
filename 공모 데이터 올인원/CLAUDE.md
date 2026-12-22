@@ -167,11 +167,22 @@ HTML 도구의 버튼 클릭 시 → 자동으로 모드 1 또는 6 실행.
 - 저장 후 URL에 `/create/`가 여전히 있으면 등록 실패로 간주 → Exception 발생
 - 폼의 `공개여부` 드롭다운 → 자동으로 `"공개"` 선택
 
-## scorer.co.kr 화면 변경 대응 (2026-12)
-- 심사위원 예비/불참/추가 여부: 버튼 → Bootstrap 토글(`input.custom-control-input`, 화면상 숨김). `click()` 대신 JS로 `checked=true` + `change`/`click` 이벤트. 확인 팝업 없음. 추가여부는 되돌릴 수 없어 터미널에서 확인 후 변경
-- 결과 파일 업로드 버튼: `저장하기` → `올리기`
-- 건축가 연결 버튼: `선택` → `연결` + 확인 팝업
-- 연결 확인 후 사이트가 스스로 새로고침함 → `expect_navigation`으로 대기, `contest_url` 이동은 `_goto`(ERR_ABORTED 재시도) 사용
+## 관리자 사이트 개편 (2026-12) — 아래 다른 설명과 다르면 이 절이 맞음
+`admin.scorer.co.kr/scorer/...`로 이동 (옛 `scorer.co.kr/admin/...` 주소는 자동 전환)
+
+| 대상 | 선택자 |
+|------|--------|
+| 심사위원/발주처/건축가 검색 표 | `#jury-search-table` / `#organization-search-table` / `#architect-search-table` |
+| 연결 버튼 | `.js-jury-connect` / `.js-organization-connect` / `.js-architect-connect` (이미 연결: 비활성 `연결됨`) |
+| 배정된 건축가 | `.js-architect-disconnect`의 `data-name` |
+| 예비/불참/추가 | `input.js-jury-flag` (`data-field`=type/attendance/add), 누르면 바로 저장, 되돌리기 가능 |
+| 심사위원 표 열 | ID, 이미지, 이름, 소속(index 3), 버튼 |
+
+- 검색 표는 서버사이드 DataTables → 고정 sleep 대신 `_wait_table(page, table_id, term)`
+- 연결: `_click_connect` (`.swal2-confirm` → 저장 응답 `success: true`면 새로고침, 실패면 알림)
+- `contest_url` 이동은 `_goto`(ERR_ABORTED 재시도)
+- 결과 파일 업로드 버튼 `올리기`, 심사자료 토글은 바로 저장
+- 검증 방법: 실제 페이지를 열고 GET 외 요청을 `context.route`로 가로채면 데이터 변경 없이 확인 가능
 
 ## 알려진 이슈 및 해결책
 
