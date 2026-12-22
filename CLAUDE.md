@@ -121,6 +121,8 @@ function parseAwardFromFilename(nameNoExt) {
 
 **입력용 정리명 변환**: `buildAwardLabel` → `normalizeAwardRankText`가 `1위`·`1등` → `1순위` (11위 등은 유지). 입력 텍스트·이미지 파일명·수상작 txt에 적용, 화면 표 표시는 원문 유지
 
+**순서 변경**: 왼쪽 ⠿ 칸을 드래그 → `moveAward(from, to)`. `_awardLabelOverrides`와 `_awardsSaved`는 순번 기준이라 함께 재정렬. 직접 입력 수상작은 입력값이 같으면(`_manualAwardsText`) 다시 파싱하지 않고 기존 배열 재사용.
+
 **수동 편집**: 구분·정리명·설계사무소·대표설계자 모두 inline input. `runAnalysis` 시작 시 `_awardsSaved`·`_awardLabelOverrides` 초기화 (이전 공모 이미지가 인덱스 순서로 복원되는 문제 방지). 추가(＋)/삭제(✕). "변경사항 저장" → `window._awardsSaved`.
 
 ### 파일명 생성

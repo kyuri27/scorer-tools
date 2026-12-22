@@ -1796,10 +1796,13 @@ function renderSummary(s) {
   }
 
   // 수동 입력 수상작 우선, 없으면 결과 파일이 있을 때만 JSON 데이터 사용
-  const manualAwards = getManualAwards();
+  // 같은 직접 입력값으로 다시 그릴 때는 기존 배열을 재사용해 순서·수정값 유지
+  const manualText = document.getElementById('manualAwardsInput')?.value?.trim() || '';
+  const reuseManual = !!manualText && s._manualAwardsText === manualText;
+  const manualAwards = reuseManual ? s.awards : getManualAwards();
   const awardsToRender = manualAwards || (hasResultFiles ? s.awards : null) || [];
   window._awardsToRender = awardsToRender;
-  if (manualAwards) {
+  if (manualAwards && !reuseManual) {
     // 수동 입력 시 원본 awards의 이미지 데이터를 순서대로 보존
     manualAwards.forEach((a, i) => {
       const orig = (s.awards || [])[i];
@@ -1810,6 +1813,7 @@ function renderSummary(s) {
       }
     });
     s.awards = manualAwards; // _currentData에도 반영
+    s._manualAwardsText = manualText;
   }
 
   if (awardsToRender.length) {
@@ -1823,7 +1827,7 @@ function renderSummary(s) {
         </div>`;
       }
     }
-    html += `<table class="result-table"><thead><tr><th style="width:90px">이미지</th><th>구분</th><th>정리명</th><th>설계사무소</th><th>대표설계자</th><th style="width:24px"></th></tr></thead><tbody>`;
+    html += `<table class="result-table"><thead><tr><th style="width:20px;color:#9ca3af;font-size:11px;" title="드래그해서 순서 변경">⠿</th><th style="width:90px">이미지</th><th>구분</th><th>정리명</th><th>설계사무소</th><th>대표설계자</th><th style="width:24px"></th></tr></thead><tbody>`;
     const pdfTypeCounts = {};
     awardsToRender.forEach(a => {
       const t = a.awardTypePdf || a.awardTypeSeumter || a.awardType || '';
@@ -1864,7 +1868,8 @@ function renderSummary(s) {
       const officeDisplay = (a.office || '').replace(/\+/g, ', ');
       const designerDisplay = (a.designer || '').replace(/\+/g, ', ');
       const labelInputStyle = `border:1px solid #e5e7eb;border-radius:4px;padding:2px 5px;font-size:13px;width:100%;box-sizing:border-box;${(!a.num && !manualAwards && window._awardLabelOverrides[idx] === undefined) ? 'color:#d97706;' : ''}`;
-      html += `<tr>${imgCell}<td><input value="${(seumterType||'').replace(/"/g,'&quot;')}" onchange="updateAwardType(${idx},this.value)" placeholder="구분" style="border:1px solid #e5e7eb;border-radius:4px;padding:2px 5px;font-size:13px;width:70px;box-sizing:border-box;"></td>
+      const dragCell = `<td draggable="true" ondragstart="awardDragStart(event,${idx})" ondragend="awardDragEnd()" style="cursor:grab;text-align:center;color:#9ca3af;font-size:14px;user-select:none;" title="드래그해서 순서 변경">⠿</td>`;
+      html += `<tr class="award-row" ondragover="awardDragOver(event)" ondrop="awardDrop(event,${idx})">${dragCell}${imgCell}<td><input value="${(seumterType||'').replace(/"/g,'&quot;')}" onchange="updateAwardType(${idx},this.value)" placeholder="구분" style="border:1px solid #e5e7eb;border-radius:4px;padding:2px 5px;font-size:13px;width:70px;box-sizing:border-box;"></td>
         <td><input value="${displayLabel.replace(/"/g,'&quot;')}" onchange="updateAwardLabel(${idx},this.value)" placeholder="정리명" style="${labelInputStyle}"></td>
         <td><input value="${officeDisplay.replace(/"/g,'&quot;')}" onchange="updateAwardOffice(${idx},this.value)" placeholder="-" style="border:1px solid #e5e7eb;border-radius:4px;padding:2px 5px;font-size:13px;width:100%;box-sizing:border-box;"></td>
         <td><input value="${designerDisplay.replace(/"/g,'&quot;')}" onchange="updateAwardDesigner(${idx},this.value)" placeholder="-" style="border:1px solid #e5e7eb;border-radius:4px;padding:2px 5px;font-size:13px;width:100%;box-sizing:border-box;"></td>
@@ -1886,6 +1891,51 @@ function renderSummary(s) {
 
   // 전역에 현재 데이터 저장 (이미지 다운로드용)
   window._currentData = s;
+}
+
+// ───── 수상작 드래그 순서 변경 ─────
+let _awardDragSrc = null;
+function awardDragStart(e, idx) {
+  _awardDragSrc = idx;
+  const row = e.currentTarget.parentElement;
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', String(idx));
+  e.dataTransfer.setDragImage(row, 10, 10);
+  row.style.opacity = '0.4';
+}
+function awardDragOver(e) {
+  if (_awardDragSrc === null) return;
+  e.preventDefault();
+  document.querySelectorAll('.award-row').forEach(r => { r.style.background = ''; });
+  e.currentTarget.style.background = '#eff6ff';
+}
+function awardDrop(e, targetIdx) {
+  if (_awardDragSrc === null) return;
+  e.preventDefault();
+  const from = _awardDragSrc;
+  _awardDragSrc = null;
+  moveAward(from, targetIdx);
+}
+function awardDragEnd() {
+  _awardDragSrc = null;
+  document.querySelectorAll('.award-row').forEach(r => { r.style.background = ''; r.style.opacity = ''; });
+}
+function moveAward(from, to) {
+  const data = window._currentData;
+  if (!data || !data.awards || from === to || !data.awards[from] || !data.awards[to]) return awardDragEnd();
+  // 수동 정리명은 순번 기준이라 수상작과 같이 이동
+  const overrides = window._awardLabelOverrides || {};
+  const labels = data.awards.map((_, i) => overrides[i]);
+  data.awards.splice(to, 0, data.awards.splice(from, 1)[0]);
+  labels.splice(to, 0, labels.splice(from, 1)[0]);
+  window._awardLabelOverrides = {};
+  labels.forEach((v, i) => { if (v !== undefined) window._awardLabelOverrides[i] = v; });
+  // 저장본도 순번 기준으로 복원되므로 새 순서로 갱신
+  if (window._awardsSaved) {
+    window._awardsSaved = JSON.parse(JSON.stringify(data.awards));
+    window._awardLabelOverridesSaved = { ...window._awardLabelOverrides };
+  }
+  renderSummary(data);
 }
 
 function updateAwardType(idx, val) {
