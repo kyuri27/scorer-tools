@@ -1676,6 +1676,11 @@ def _get_assigned_architect_names(page) -> list:
     return [buttons.nth(i).get_attribute("data-name") or "" for i in range(buttons.count())]
 
 
+def _squash(name: str) -> str:
+    """사무소명 비교용 — 띄어쓰기 차이는 같은 이름으로 봄"""
+    return "".join(name.split())
+
+
 def _select_architect(page, search_name, extra_info, original_name="") -> bool:
     """건축사 선택. 성공 시 True, 실패(건너뜀) 시 False 반환."""
     sb = page.locator("input[type='search']").first
@@ -1712,7 +1717,7 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
             actual_firm = rep_name = ""
 
         if verify_firm and search_name and actual_firm:
-            if _clean_architect_name(actual_firm) != search_name:
+            if _squash(_clean_architect_name(actual_firm)) != _squash(search_name):
                 return ("건축가 사무소명 불일치",
                         f"기대:'{search_name}', 실제:'{actual_firm}'(대표:{rep_name}) — 직접 확인 필요")
 
@@ -1748,6 +1753,8 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
 
     rows = _get_rows()
     count = rows.count()
+    if count == 1 and _no_select_btn(rows.first):
+        count = 0
     print(f"\n  [건축가검색] '{first_term}' → {count}행", end="", flush=True)
 
     # '길종합' 검색 실패 → '길'로 재시도
@@ -1781,7 +1788,7 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
             continue
         name_col = 2 if cc >= 3 else 0
         row_office_name = cells.nth(name_col).inner_text().strip()
-        if _clean_architect_name(row_office_name) == search_name:
+        if _squash(_clean_architect_name(row_office_name)) == _squash(search_name):
             exact_matches.append(i)
     if len(exact_matches) == 1 and _try(rows.nth(exact_matches[0])):
         print(f"     '{search_name}' 핵심명 정확 일치 → 자동 선택")
@@ -2135,7 +2142,7 @@ def run_result_task(page, context, auth_path: Path, data: dict, task_mode: int =
                         else:
                             for arch, extra in pairs:
                                 sn = _clean_architect_name(arch)
-                                if any(sn in n for n in assigned):
+                                if any(_squash(sn) in _squash(n) for n in assigned):
                                     print(f"     ⏭  '{sn}' 이미 배정됨")
                                 else:
                                     print(f"     ➕ '{sn}' ...", end="", flush=True)

@@ -178,6 +178,7 @@ HTML 도구의 버튼 클릭 시 → 자동으로 모드 1 또는 6 실행.
 | 예비/불참/추가 | `input.js-jury-flag` (`data-field`=type/attendance/add), 누르면 바로 저장, 되돌리기 가능 |
 | 심사위원 표 열 | ID, 이미지, 이름, 소속(index 3), 버튼 |
 
+- 건축가 사무소명 비교는 `_squash`로 띄어쓰기 무시 (`쿨트라건축` = `쿨트라 건축`)
 - 검색 표는 서버사이드 DataTables → 고정 sleep 대신 `_wait_table(page, table_id, term)`
 - 연결: `_click_connect` (`.swal2-confirm` → 저장 응답 `success: true`면 새로고침, 실패면 알림)
 - `contest_url` 이동은 `_goto`(ERR_ABORTED 재시도)
