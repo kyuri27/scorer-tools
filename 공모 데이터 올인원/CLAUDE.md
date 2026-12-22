@@ -171,6 +171,7 @@ HTML 도구의 버튼 클릭 시 → 자동으로 모드 1 또는 6 실행.
 - 심사위원 예비/불참/추가 여부: 버튼 → Bootstrap 토글(`input.custom-control-input`, 화면상 숨김). `click()` 대신 JS로 `checked=true` + `change`/`click` 이벤트. 확인 팝업 없음. 추가여부는 되돌릴 수 없어 터미널에서 확인 후 변경
 - 결과 파일 업로드 버튼: `저장하기` → `올리기`
 - 건축가 연결 버튼: `선택` → `연결` + 확인 팝업
+- 연결 확인 후 사이트가 스스로 새로고침함 → `expect_navigation`으로 대기, `contest_url` 이동은 `_goto`(ERR_ABORTED 재시도) 사용
 
 ## 알려진 이슈 및 해결책
 

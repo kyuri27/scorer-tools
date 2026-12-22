@@ -1512,7 +1512,7 @@ def _clean_architect_name(name: str) -> str:
 def _set_result_url(page, contest_url, result_url):
     """입상작 목록 페이지(/admin/entry/{id})의 '심사결과 확인 URL' 입력 후 저장
     (입상작 등록 폼이 아니라 목록 페이지 상단의 별도 폼에 있음)"""
-    page.goto(contest_url, wait_until="domcontentloaded", timeout=15000)
+    _goto(page, contest_url)
     print(f"  ℹ️  현재 페이지: {page.url}")
 
     url_inp = page.locator("input[name='entry_data_url']")
@@ -1543,7 +1543,7 @@ def _set_result_url(page, contest_url, result_url):
     page.wait_for_load_state("load", timeout=15000)
     time.sleep(0.2)
 
-    page.goto(contest_url, wait_until="domcontentloaded", timeout=15000)
+    _goto(page, contest_url)
     saved = page.locator("input[name='entry_data_url']").first.input_value().strip()
     if saved != result_url:
         raise Exception(f"저장 후 값 불일치 (현재: '{saved}')")
@@ -1600,8 +1600,22 @@ def _create_entry(page, create_url, entry_name, img_path=None):
         raise Exception(f"입상작 등록 실패 — 저장 후에도 등록 폼에 머물러 있음{(' (' + err_msg + ')') if err_msg else ''}")
 
 
+def _goto(page, url, tries=4):
+    """사이트가 스스로 이동하는 중이면 goto가 ERR_ABORTED로 끊김 → 기다렸다 재시도"""
+    for n in range(tries):
+        try:
+            page.goto(url, wait_until="load", timeout=15000)
+            return
+        except Exception as e:
+            msg = str(e)
+            aborted = "ERR_ABORTED" in msg or "interrupted by another navigation" in msg
+            if not aborted or n == tries - 1:
+                raise
+            page.wait_for_timeout(1500)
+
+
 def _get_existing_entry_names(page, contest_url, entry_names=None) -> set:
-    page.goto(contest_url, wait_until="domcontentloaded", timeout=15000)
+    _goto(page, contest_url)
 
     # 전체 표시(-1) 선택 후 테이블 행 수 안정화 대기
     try:
@@ -1668,8 +1682,7 @@ def _get_existing_entry_names(page, contest_url, entry_names=None) -> set:
 
 
 def _go_to_architect_manage(page, contest_url, entry_name):
-    page.goto(contest_url)
-    page.wait_for_load_state("load", timeout=15000)
+    _goto(page, contest_url)
     time.sleep(0.3)
 
     row = page.locator("table tbody tr").filter(has_text=entry_name).first
@@ -1762,14 +1775,14 @@ def _select_architect(page, search_name, extra_info, original_name="") -> bool:
             confirm = page.locator("button:has-text('확인'), .swal2-confirm, .btn-confirm, [class*='confirm']")
             confirm.first.wait_for(state="visible", timeout=3000)
             print(" 팝업감지", end="", flush=True)
-            confirm.first.click()
-            print(" 확인클릭 OK")
-            # 확인 클릭 후 페이지 이동/AJAX 완료 대기
+            # 확인 후 AJAX → 페이지 새로고침까지 기다림 (time.sleep은 그동안 이벤트 처리를 멈춤)
             try:
-                page.wait_for_load_state("load", timeout=8000)
+                with page.expect_navigation(wait_until="load", timeout=5000):
+                    confirm.first.click()
             except Exception:
                 pass
-            time.sleep(0.5)
+            print(" 확인클릭 OK")
+            page.wait_for_timeout(500)
         except Exception:
             # 팝업 없이 바로 연결되는 경우
             print(" (팝업없음)")
@@ -2211,8 +2224,7 @@ def run_result_task(page, context, auth_path: Path, data: dict, task_mode: int =
                                         print(f" ❌ 오류: {e_arch} → 건너뜀")
                                         _add_issue("건축가 선택 오류", f"'{entry_name}' → '{sn}' — {e_arch}")
                             print("  완료")
-                            page.goto(contest_url)
-                            page.wait_for_load_state("load", timeout=15000)
+                            _goto(page, contest_url)
                             arch_ok += 1
                     except Exception as e:
                         err = str(e).lower()
