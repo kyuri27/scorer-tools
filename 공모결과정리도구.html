@@ -2638,7 +2638,11 @@ async function renderDownloads(data) {
     return prefix.replace(/\s*\d+\s*$/, '').trim() || prefix;
   }
   // 파일명 앞 번호 제거: "2. 과업내용서", "01_지침서", "(3) 공고문", "① 제안서", "가. 공고" → 번호 뒤 이름만
-  const stripLeadingNumber = name => name.replace(/^\s*(?:\d{1,3}\s*[.)\-_]|\(\d{1,3}\)|[①-⑳]|[가나다라마바사아자차카타파하]\.)\s*/, '').trim() || name;
+  // 원본 파일명의 '+'(다운로드 시 공백 대신 붙는 경우 포함)는 공백으로 바꿈
+  const stripLeadingNumber = raw => {
+    const name = raw.replace(/[+＋]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return name.replace(/^\s*(?:\d{1,3}\s*[.)\-_]|\(\d{1,3}\)|[①-⑳]|[가나다라마바사아자차카타파하]\.)\s*/, '').trim() || name;
+  };
   const isXlsx = f => f.type === 'excel' && /\.xlsx$/i.test(f.name);
   function groupFiles(fileArr, datePart, isNotice = false) {
     const groups = {};
